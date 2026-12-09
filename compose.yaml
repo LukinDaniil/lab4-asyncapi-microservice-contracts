@@ -59,6 +59,10 @@ services:
       target: tests
     environment: *app-environment
     depends_on:
+      gateway:
+        condition: service_started
+      requests:
+        condition: service_started
       equipment:
         condition: service_started
 
