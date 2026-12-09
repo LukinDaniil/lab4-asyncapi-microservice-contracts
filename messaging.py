@@ -3,12 +3,13 @@ import os
 from uuid import UUID
 
 import pika
+from pika.exceptions import UnroutableError
 
 
 REQUESTS_QUEUE = "requests.create"
 EQUIPMENT_QUEUE = "equipment.search"
 EQUIPMENT_RESULTS_QUEUE = "equipment.results"
-MAX_QUANTITY = 2**63 - 1
+MAX_SQLITE_INTEGER = 2**63 - 1
 
 
 def decode_json(body):
@@ -21,19 +22,45 @@ def decode_json(body):
     return payload
 
 
-def equipment_fields(payload):
-    equipment_type = payload.get("equipment_type")
-    if not isinstance(equipment_type, str) or not equipment_type.strip():
-        raise ValueError("Укажите тип оборудования в поле equipment_type")
+def text_field(payload, field):
+    value = payload.get(field)
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{field} должно быть непустой строкой")
     try:
-        equipment_type.encode("utf-8")
+        value.encode("utf-8")
     except UnicodeEncodeError as error:
-        raise ValueError("Тип оборудования содержит недопустимые символы") from error
+        raise ValueError(f"{field} содержит недопустимые символы") from error
+    return value.strip()
 
-    quantity = payload.get("quantity")
-    if type(quantity) is not int or not 1 <= quantity <= MAX_QUANTITY:
-        raise ValueError("quantity должно быть целым числом от 1 до 9223372036854775807")
-    return {"equipment_type": equipment_type.strip(), "quantity": quantity}
+
+def integer_field(payload, field, minimum=1, maximum=MAX_SQLITE_INTEGER):
+    value = payload.get(field)
+    if type(value) is not int or not minimum <= value <= maximum:
+        raise ValueError(f"{field} должно быть целым числом от {minimum} до {maximum}")
+    return value
+
+
+def list_page(payload):
+    limit = integer_field(payload, "limit", maximum=100) if "limit" in payload else 20
+    offset = integer_field(payload, "offset", minimum=0) if "offset" in payload else 0
+    return limit, offset
+
+
+def request_id_field(payload):
+    value = payload.get("request_id")
+    if not isinstance(value, str):
+        raise ValueError("Отсутствует идентификатор заявки")
+    try:
+        return str(UUID(value))
+    except ValueError as error:
+        raise ValueError("request_id должен содержать UUID") from error
+
+
+def equipment_fields(payload):
+    return {
+        "equipment_type": text_field(payload, "equipment_type"),
+        "quantity": integer_field(payload, "quantity"),
+    }
 
 
 def connect():
@@ -67,15 +94,12 @@ def publish(channel, queue, payload, *, correlation_id=None, reply_to=None):
     )
 
 
-def consume(channel, queue, process, *, respond=None):
+def register_request_consumer(channel, queue, process, *, respond=None):
     def on_delivery(channel, method, properties, body):
         request_id = None
         try:
             payload = decode_json(body)
-            received_id = payload.get("request_id")
-            if not isinstance(received_id, str):
-                raise ValueError("Отсутствует идентификатор заявки")
-            request_id = str(UUID(received_id))
+            request_id = request_id_field(payload)
             request = {"request_id": request_id, **equipment_fields(payload)}
         except ValueError as error:
             print(f"Отклонено некорректное сообщение из {queue}. {error}", flush=True)
@@ -94,8 +118,38 @@ def consume(channel, queue, process, *, respond=None):
         # Подтверждаем сообщение после обработки, чтобы RabbitMQ мог доставить его повторно при сбое
         channel.basic_ack(delivery_tag=method.delivery_tag)
 
+    register_consumer(channel, queue, on_delivery)
+
+
+def register_query(channel, queue, process):
+    def on_delivery(channel, method, properties, body):
+        if not properties.reply_to or not properties.correlation_id:
+            print(f"Отклонён запрос из {queue} без reply_to или correlation_id", flush=True)
+            channel.basic_reject(delivery_tag=method.delivery_tag, requeue=False)
+            return
+
+        invalid = False
+        try:
+            result = process(decode_json(body))
+        except ValueError as error:
+            invalid = True
+            result = {"status": "invalid_request", "error": str(error)}
+
+        try:
+            publish(channel, properties.reply_to, result, correlation_id=properties.correlation_id)
+        except UnroutableError:
+            # Временная очередь клиента может исчезнуть до окончания обработки
+            print(f"Очередь ответа {properties.reply_to!r} недоступна", flush=True)
+
+        if invalid:
+            channel.basic_reject(delivery_tag=method.delivery_tag, requeue=False)
+        else:
+            channel.basic_ack(delivery_tag=method.delivery_tag)
+
+    register_consumer(channel, queue, on_delivery)
+
+
+def register_consumer(channel, queue, on_delivery):
     channel.queue_declare(queue=queue, durable=True)
-    channel.basic_qos(prefetch_count=1)
     channel.basic_consume(queue=queue, on_message_callback=on_delivery)
     print(f"Ожидание сообщений из {queue}")
-    channel.start_consuming()

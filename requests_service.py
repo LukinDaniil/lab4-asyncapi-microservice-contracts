@@ -6,9 +6,9 @@ from messaging import (
     EQUIPMENT_QUEUE,
     REQUESTS_QUEUE,
     connect,
-    consume,
     prepare_publisher,
     publish,
+    register_request_consumer,
 )
 
 
@@ -47,7 +47,9 @@ def main():
                 publish(channel, EQUIPMENT_QUEUE, request)
                 print(f"Заявка {request['request_id']} сохранена, задание на подбор отправлено")
 
-            consume(channel, REQUESTS_QUEUE, register_request)
+            channel.basic_qos(prefetch_count=1)
+            register_request_consumer(channel, REQUESTS_QUEUE, register_request)
+            channel.start_consuming()
 
 
 if __name__ == "__main__":

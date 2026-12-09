@@ -9,9 +9,9 @@ from messaging import (
     EQUIPMENT_QUEUE,
     EQUIPMENT_RESULTS_QUEUE,
     connect,
-    consume,
     prepare_publisher,
     publish,
+    register_request_consumer,
 )
 
 
@@ -43,7 +43,9 @@ def main():
                 send_result(channel, result, properties)
                 print(f"Результат подбора по заявке {result['request_id']}: {result['status']}")
 
-            consume(channel, EQUIPMENT_QUEUE, search, respond=respond)
+            channel.basic_qos(prefetch_count=1)
+            register_request_consumer(channel, EQUIPMENT_QUEUE, search, respond=respond)
+            channel.start_consuming()
 
 
 if __name__ == "__main__":
