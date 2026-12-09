@@ -24,6 +24,24 @@ def initialize_catalog(database):
         """, CATALOG_ITEMS)
 
 
+def get_equipment(database, equipment_id):
+    return database.execute("""
+        SELECT equipment_id, equipment_type, room, available_quantity
+        FROM equipment
+        WHERE equipment_id = ?
+    """, (equipment_id,)).fetchone()
+
+
+def list_equipment(database, equipment_type, room, limit, offset):
+    return database.execute("""
+        SELECT equipment_id, equipment_type, room, available_quantity
+        FROM equipment
+        WHERE (? IS NULL OR equipment_type = ?) AND (? IS NULL OR room = ?)
+        ORDER BY equipment_id
+        LIMIT ? OFFSET ?
+    """, (equipment_type, equipment_type, room, room, limit, offset))
+
+
 def find_equipment(database, request):
     # Сначала идут позиции, которые покрывают заявку целиком
     item = database.execute("""
