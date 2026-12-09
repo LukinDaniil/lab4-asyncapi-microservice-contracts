@@ -1,0 +1,332 @@
+asyncapi: '3.0.0'
+info:
+  title: Сервис заявок на учебное оборудование
+  version: '1.0.0'
+  description: Регистрация заявок, передача заданий на подбор и чтение сохранённых заявок.
+defaultContentType: application/json
+servers:
+  rabbitmq:
+    host: rabbitmq:5672
+    protocol: amqp
+    protocolVersion: '0.9.1'
+    description: RabbitMQ в сети Docker Compose. Виртуальный хост / и обменник по умолчанию.
+channels:
+  requestCreation:
+    address: requests.create
+    description: Заявки от HTTP-шлюза
+    messages:
+      registration: { '$ref': '#/components/messages/registration' }
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          name: requests.create
+          durable: true
+          exclusive: false
+          autoDelete: false
+          vhost: /
+        bindingVersion: '0.3.0'
+  equipmentSelection:
+    address: equipment.search
+    description: Задания на подбор для сервиса оборудования
+    messages:
+      selectionTask: { '$ref': '#/components/messages/selectionTask' }
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          name: equipment.search
+          durable: true
+          exclusive: false
+          autoDelete: false
+          vhost: /
+        bindingVersion: '0.3.0'
+  getRequest:
+    address: requests.get
+    description: Получить заявку по UUID
+    messages:
+      getRequestQuery: { '$ref': '#/components/messages/getRequestQuery' }
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          name: requests.get
+          durable: true
+          exclusive: false
+          autoDelete: false
+          vhost: /
+        bindingVersion: '0.3.0'
+  listRequests:
+    address: requests.list
+    description: Вывести список заявок с фильтром и постраничным выводом
+    messages:
+      listRequestsQuery: { '$ref': '#/components/messages/listRequestsQuery' }
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          name: requests.list
+          durable: true
+          exclusive: false
+          autoDelete: false
+          vhost: /
+        bindingVersion: '0.3.0'
+  summarizeRequests:
+    address: requests.summary
+    description: Посчитать число заявок по типам оборудования
+    messages:
+      summarizeRequestsQuery: { '$ref': '#/components/messages/summarizeRequestsQuery' }
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          name: requests.summary
+          durable: true
+          exclusive: false
+          autoDelete: false
+          vhost: /
+        bindingVersion: '0.3.0'
+  clientReplies:
+    address: null
+    description: Временная очередь клиента. Сервис публикует ответ по адресу из свойства AMQP reply_to.
+    messages:
+      getRequestReply: { '$ref': '#/components/messages/getRequestReply' }
+      listRequestsReply: { '$ref': '#/components/messages/listRequestsReply' }
+      summarizeRequestsReply: { '$ref': '#/components/messages/summarizeRequestsReply' }
+operations:
+  createRequest:
+    action: receive
+    summary: Сохранить заявку и отправить задание на подбор
+    channel:
+      $ref: '#/channels/requestCreation'
+    messages:
+      - $ref: '#/channels/requestCreation/messages/registration'
+    bindings:
+      amqp:
+        ack: true
+        bindingVersion: '0.3.0'
+  sendSelection:
+    action: send
+    summary: Передать сохранённую заявку сервису оборудования
+    channel:
+      $ref: '#/channels/equipmentSelection'
+    messages:
+      - $ref: '#/channels/equipmentSelection/messages/selectionTask'
+    bindings:
+      amqp:
+        deliveryMode: 2
+        bindingVersion: '0.3.0'
+  getRequest:
+    action: receive
+    summary: Получить заявку по UUID
+    channel:
+      $ref: '#/channels/getRequest'
+    messages:
+      - $ref: '#/channels/getRequest/messages/getRequestQuery'
+    bindings:
+      amqp:
+        ack: true
+        bindingVersion: '0.3.0'
+    reply:
+      address:
+        description: Имя очереди из протокольного свойства AMQP reply_to
+        location: '$message.header#/reply_to'
+      channel:
+        $ref: '#/channels/clientReplies'
+      messages:
+        - $ref: '#/channels/clientReplies/messages/getRequestReply'
+  listRequests:
+    action: receive
+    summary: Вывести список заявок с фильтром и постраничным выводом
+    channel:
+      $ref: '#/channels/listRequests'
+    messages:
+      - $ref: '#/channels/listRequests/messages/listRequestsQuery'
+    bindings:
+      amqp:
+        ack: true
+        bindingVersion: '0.3.0'
+    reply:
+      address:
+        description: Имя очереди из протокольного свойства AMQP reply_to
+        location: '$message.header#/reply_to'
+      channel:
+        $ref: '#/channels/clientReplies'
+      messages:
+        - $ref: '#/channels/clientReplies/messages/listRequestsReply'
+  summarizeRequests:
+    action: receive
+    summary: Посчитать число заявок по типам оборудования
+    channel:
+      $ref: '#/channels/summarizeRequests'
+    messages:
+      - $ref: '#/channels/summarizeRequests/messages/summarizeRequestsQuery'
+    bindings:
+      amqp:
+        ack: true
+        bindingVersion: '0.3.0'
+    reply:
+      address:
+        description: Имя очереди из протокольного свойства AMQP reply_to
+        location: '$message.header#/reply_to'
+      channel:
+        $ref: '#/channels/clientReplies'
+      messages:
+        - $ref: '#/channels/clientReplies/messages/summarizeRequestsReply'
+components:
+  correlationIds:
+    clientCorrelationId:
+      description: Значение протокольного свойства AMQP correlation_id
+      location: '$message.header#/correlation_id'
+  messages:
+    registration:
+      payload: { '$ref': '#/components/schemas/SelectionTask' }
+      examples:
+        - payload: {"request_id":"e07fd2ef-c4e8-44aa-a698-f369da2b67f3","equipment_type":"проектор","quantity":4}
+    selectionTask:
+      payload: { '$ref': '#/components/schemas/SelectionTask' }
+      examples:
+        - payload: {"request_id":"e07fd2ef-c4e8-44aa-a698-f369da2b67f3","equipment_type":"проектор","quantity":4}
+    getRequestQuery:
+      payload: { '$ref': '#/components/schemas/GetRequestQuery' }
+      correlationId:
+        $ref: '#/components/correlationIds/clientCorrelationId'
+      x-amqp-properties:
+        reply_to: Имя очереди ответа, объявленной клиентом
+        correlation_id: Идентификатор запроса, заданный клиентом
+      examples:
+        - payload: {"request_id":"e07fd2ef-c4e8-44aa-a698-f369da2b67f3"}
+    getRequestReply:
+      payload: { '$ref': '#/components/schemas/GetRequestReply' }
+      correlationId:
+        $ref: '#/components/correlationIds/clientCorrelationId'
+      examples:
+        - payload: {"status":"ok","request":{"request_id":"e07fd2ef-c4e8-44aa-a698-f369da2b67f3","equipment_type":"проектор","quantity":4,"created_at":"2026-12-09 09:00:00"}}
+        - payload: {"status":"not_found"}
+        - payload: {"status":"invalid_request","error":"Некорректные параметры запроса"}
+    listRequestsQuery:
+      payload: { '$ref': '#/components/schemas/ListRequestsQuery' }
+      correlationId:
+        $ref: '#/components/correlationIds/clientCorrelationId'
+      x-amqp-properties:
+        reply_to: Имя очереди ответа, объявленной клиентом
+        correlation_id: Идентификатор запроса, заданный клиентом
+      examples:
+        - payload: {"equipment_type":"проектор","limit":10,"offset":0}
+    listRequestsReply:
+      payload: { '$ref': '#/components/schemas/ListRequestsReply' }
+      correlationId:
+        $ref: '#/components/correlationIds/clientCorrelationId'
+      examples:
+        - payload: {"status":"ok","items":[{"request_id":"e07fd2ef-c4e8-44aa-a698-f369da2b67f3","equipment_type":"проектор","quantity":4,"created_at":"2026-12-09 09:00:00"}]}
+        - payload: {"status":"invalid_request","error":"Некорректные параметры запроса"}
+    summarizeRequestsQuery:
+      payload: { '$ref': '#/components/schemas/SummarizeRequestsQuery' }
+      correlationId:
+        $ref: '#/components/correlationIds/clientCorrelationId'
+      x-amqp-properties:
+        reply_to: Имя очереди ответа, объявленной клиентом
+        correlation_id: Идентификатор запроса, заданный клиентом
+      examples:
+        - payload: {}
+    summarizeRequestsReply:
+      payload: { '$ref': '#/components/schemas/SummarizeRequestsReply' }
+      correlationId:
+        $ref: '#/components/correlationIds/clientCorrelationId'
+      examples:
+        - payload: {"status":"ok","items":[{"equipment_type":"проектор","request_count":1}]}
+        - payload: {"status":"invalid_request","error":"Некорректные параметры запроса"}
+  schemas:
+    RequestId:
+      type: string
+      format: uuid
+    NonBlankText:
+      type: string
+      pattern: '\S'
+    PositiveInteger:
+      type: integer
+      minimum: 1
+      maximum: 9223372036854775807
+    SelectionTask:
+      type: object
+      required: [request_id, equipment_type, quantity]
+      properties:
+        request_id: { '$ref': '#/components/schemas/RequestId' }
+        equipment_type: { '$ref': '#/components/schemas/NonBlankText' }
+        quantity: { '$ref': '#/components/schemas/PositiveInteger' }
+    NotFound:
+      type: object
+      required: [status]
+      additionalProperties: false
+      properties:
+        status: { type: string, const: not_found }
+    InvalidRequest:
+      type: object
+      required: [status, error]
+      additionalProperties: false
+      properties:
+        status: { type: string, const: invalid_request }
+        error: { type: string, minLength: 1 }
+    GetRequestQuery:
+      type: object
+      required: [request_id]
+      properties:
+        request_id: { '$ref': '#/components/schemas/RequestId' }
+    ListRequestsQuery:
+      type: object
+      properties:
+        equipment_type: { '$ref': '#/components/schemas/NonBlankText' }
+        limit: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        offset: { type: integer, minimum: 0, maximum: 9223372036854775807, default: 0 }
+    SummarizeRequestsQuery:
+      type: object
+    RequestRecord:
+      type: object
+      required: [request_id, equipment_type, quantity, created_at]
+      additionalProperties: false
+      properties:
+        request_id: { '$ref': '#/components/schemas/RequestId' }
+        equipment_type: { '$ref': '#/components/schemas/NonBlankText' }
+        quantity: { '$ref': '#/components/schemas/PositiveInteger' }
+        created_at: { type: string, description: 'Дата UTC в формате ГГГГ-ММ-ДД ЧЧ:ММ:СС' }
+    DemandCount:
+      type: object
+      required: [equipment_type, request_count]
+      additionalProperties: false
+      properties:
+        equipment_type: { '$ref': '#/components/schemas/NonBlankText' }
+        request_count: { '$ref': '#/components/schemas/PositiveInteger' }
+    GetRequestReply:
+      oneOf:
+        - '$ref': '#/components/schemas/RequestFound'
+        - '$ref': '#/components/schemas/NotFound'
+        - '$ref': '#/components/schemas/InvalidRequest'
+    ListRequestsReply:
+      oneOf:
+        - '$ref': '#/components/schemas/RequestList'
+        - '$ref': '#/components/schemas/InvalidRequest'
+    SummarizeRequestsReply:
+      oneOf:
+        - '$ref': '#/components/schemas/DemandSummary'
+        - '$ref': '#/components/schemas/InvalidRequest'
+    RequestFound:
+      type: object
+      required: [status, request]
+      additionalProperties: false
+      properties:
+        status: { type: string, const: ok }
+        request: { '$ref': '#/components/schemas/RequestRecord' }
+    RequestList:
+      type: object
+      required: [status, items]
+      additionalProperties: false
+      properties:
+        status: { type: string, const: ok }
+        items: { type: array, items: { '$ref': '#/components/schemas/RequestRecord' } }
+    DemandSummary:
+      type: object
+      required: [status, items]
+      additionalProperties: false
+      properties:
+        status: { type: string, const: ok }
+        items: { type: array, items: { '$ref': '#/components/schemas/DemandCount' } }

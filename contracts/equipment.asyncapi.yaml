@@ -1,0 +1,395 @@
+asyncapi: '3.0.0'
+info:
+  title: Сервис подбора учебного оборудования
+  version: '1.0.0'
+  description: Подбор оборудования по заявкам, чтение каталога и проверка доступного количества.
+defaultContentType: application/json
+servers:
+  rabbitmq:
+    host: rabbitmq:5672
+    protocol: amqp
+    protocolVersion: '0.9.1'
+    description: RabbitMQ в сети Docker Compose. Виртуальный хост / и обменник по умолчанию.
+channels:
+  equipmentSelection:
+    address: equipment.search
+    description: Задания от сервиса заявок и прямые запросы на подбор
+    messages:
+      selectionTask: { '$ref': '#/components/messages/selectionTask' }
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          name: equipment.search
+          durable: true
+          exclusive: false
+          autoDelete: false
+          vhost: /
+        bindingVersion: '0.3.0'
+  equipmentResults:
+    address: equipment.results
+    description: Результаты подбора без доступной временной очереди ответа
+    messages:
+      selectionResult: { '$ref': '#/components/messages/selectionResult' }
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          name: equipment.results
+          durable: true
+          exclusive: false
+          autoDelete: false
+          vhost: /
+        bindingVersion: '0.3.0'
+  getEquipment:
+    address: equipment.get
+    description: Получить позицию каталога по идентификатору
+    messages:
+      getEquipmentQuery: { '$ref': '#/components/messages/getEquipmentQuery' }
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          name: equipment.get
+          durable: true
+          exclusive: false
+          autoDelete: false
+          vhost: /
+        bindingVersion: '0.3.0'
+  listEquipment:
+    address: equipment.list
+    description: Вывести позиции каталога с фильтрами и постраничным выводом
+    messages:
+      listEquipmentQuery: { '$ref': '#/components/messages/listEquipmentQuery' }
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          name: equipment.list
+          durable: true
+          exclusive: false
+          autoDelete: false
+          vhost: /
+        bindingVersion: '0.3.0'
+  checkAvailability:
+    address: equipment.availability
+    description: Проверить остаток оборудования для заданного количества
+    messages:
+      checkAvailabilityQuery: { '$ref': '#/components/messages/checkAvailabilityQuery' }
+    bindings:
+      amqp:
+        is: queue
+        queue:
+          name: equipment.availability
+          durable: true
+          exclusive: false
+          autoDelete: false
+          vhost: /
+        bindingVersion: '0.3.0'
+  clientReplies:
+    address: null
+    description: Временная очередь клиента. Сервис публикует ответ по адресу из свойства AMQP reply_to.
+    messages:
+      directSelectionReply: { '$ref': '#/components/messages/directSelectionReply' }
+      getEquipmentReply: { '$ref': '#/components/messages/getEquipmentReply' }
+      listEquipmentReply: { '$ref': '#/components/messages/listEquipmentReply' }
+      checkAvailabilityReply: { '$ref': '#/components/messages/checkAvailabilityReply' }
+operations:
+  searchEquipment:
+    action: receive
+    summary: Подобрать оборудование из одной аудитории для заданного количества
+    channel:
+      $ref: '#/channels/equipmentSelection'
+    messages:
+      - $ref: '#/channels/equipmentSelection/messages/selectionTask'
+    bindings:
+      amqp:
+        ack: true
+        bindingVersion: '0.3.0'
+    reply:
+      address:
+        description: Имя очереди из протокольного свойства AMQP reply_to
+        location: '$message.header#/reply_to'
+      channel:
+        $ref: '#/channels/clientReplies'
+      messages:
+        - $ref: '#/channels/clientReplies/messages/directSelectionReply'
+  sendSelectionResult:
+    action: send
+    summary: Опубликовать результат подбора при отсутствии доступной очереди ответа
+    channel:
+      $ref: '#/channels/equipmentResults'
+    messages:
+      - $ref: '#/channels/equipmentResults/messages/selectionResult'
+    bindings:
+      amqp:
+        deliveryMode: 2
+        bindingVersion: '0.3.0'
+  getEquipment:
+    action: receive
+    summary: Получить позицию каталога по идентификатору
+    channel:
+      $ref: '#/channels/getEquipment'
+    messages:
+      - $ref: '#/channels/getEquipment/messages/getEquipmentQuery'
+    bindings:
+      amqp:
+        ack: true
+        bindingVersion: '0.3.0'
+    reply:
+      address:
+        description: Имя очереди из протокольного свойства AMQP reply_to
+        location: '$message.header#/reply_to'
+      channel:
+        $ref: '#/channels/clientReplies'
+      messages:
+        - $ref: '#/channels/clientReplies/messages/getEquipmentReply'
+  listEquipment:
+    action: receive
+    summary: Вывести позиции каталога с фильтрами и постраничным выводом
+    channel:
+      $ref: '#/channels/listEquipment'
+    messages:
+      - $ref: '#/channels/listEquipment/messages/listEquipmentQuery'
+    bindings:
+      amqp:
+        ack: true
+        bindingVersion: '0.3.0'
+    reply:
+      address:
+        description: Имя очереди из протокольного свойства AMQP reply_to
+        location: '$message.header#/reply_to'
+      channel:
+        $ref: '#/channels/clientReplies'
+      messages:
+        - $ref: '#/channels/clientReplies/messages/listEquipmentReply'
+  checkAvailability:
+    action: receive
+    summary: Проверить остаток оборудования для заданного количества
+    channel:
+      $ref: '#/channels/checkAvailability'
+    messages:
+      - $ref: '#/channels/checkAvailability/messages/checkAvailabilityQuery'
+    bindings:
+      amqp:
+        ack: true
+        bindingVersion: '0.3.0'
+    reply:
+      address:
+        description: Имя очереди из протокольного свойства AMQP reply_to
+        location: '$message.header#/reply_to'
+      channel:
+        $ref: '#/channels/clientReplies'
+      messages:
+        - $ref: '#/channels/clientReplies/messages/checkAvailabilityReply'
+components:
+  correlationIds:
+    clientCorrelationId:
+      description: Значение протокольного свойства AMQP correlation_id
+      location: '$message.header#/correlation_id'
+  messages:
+    selectionTask:
+      payload: { '$ref': '#/components/schemas/SelectionTask' }
+      x-amqp-properties:
+        reply_to: Необязательная временная очередь для прямого ответа
+        correlation_id: Необязательный идентификатор, копируемый в результат
+      examples:
+        - payload: {"request_id":"e07fd2ef-c4e8-44aa-a698-f369da2b67f3","equipment_type":"проектор","quantity":4}
+    selectionResult:
+      payload: { '$ref': '#/components/schemas/SelectionResult' }
+      correlationId:
+        $ref: '#/components/correlationIds/clientCorrelationId'
+      examples:
+        - payload: {"request_id":"e07fd2ef-c4e8-44aa-a698-f369da2b67f3","status":"matched","equipment_id":2,"room":"А-102","available_quantity":5}
+        - payload: {"request_id":"e07fd2ef-c4e8-44aa-a698-f369da2b67f3","status":"not_found"}
+        - payload: {"request_id":"e07fd2ef-c4e8-44aa-a698-f369da2b67f3","status":"insufficient_stock"}
+    directSelectionReply:
+      payload: { '$ref': '#/components/schemas/DirectSelectionReply' }
+      correlationId:
+        $ref: '#/components/correlationIds/clientCorrelationId'
+      examples:
+        - payload: {"request_id":"e07fd2ef-c4e8-44aa-a698-f369da2b67f3","status":"matched","equipment_id":2,"room":"А-102","available_quantity":5}
+        - payload: {"request_id":"e07fd2ef-c4e8-44aa-a698-f369da2b67f3","status":"not_found"}
+        - payload: {"request_id":"e07fd2ef-c4e8-44aa-a698-f369da2b67f3","status":"insufficient_stock"}
+        - payload: {"request_id":"e07fd2ef-c4e8-44aa-a698-f369da2b67f3","status":"invalid_request","error":"quantity должно быть положительным целым числом"}
+    getEquipmentQuery:
+      payload: { '$ref': '#/components/schemas/GetEquipmentQuery' }
+      correlationId:
+        $ref: '#/components/correlationIds/clientCorrelationId'
+      x-amqp-properties:
+        reply_to: Имя очереди ответа, объявленной клиентом
+        correlation_id: Идентификатор запроса, заданный клиентом
+      examples:
+        - payload: {"equipment_id":2}
+    getEquipmentReply:
+      payload: { '$ref': '#/components/schemas/GetEquipmentReply' }
+      correlationId:
+        $ref: '#/components/correlationIds/clientCorrelationId'
+      examples:
+        - payload: {"status":"ok","equipment":{"equipment_id":2,"equipment_type":"проектор","room":"А-102","available_quantity":5}}
+        - payload: {"status":"not_found"}
+        - payload: {"status":"invalid_request","error":"Некорректные параметры запроса"}
+    listEquipmentQuery:
+      payload: { '$ref': '#/components/schemas/ListEquipmentQuery' }
+      correlationId:
+        $ref: '#/components/correlationIds/clientCorrelationId'
+      x-amqp-properties:
+        reply_to: Имя очереди ответа, объявленной клиентом
+        correlation_id: Идентификатор запроса, заданный клиентом
+      examples:
+        - payload: {"equipment_type":"проектор","room":"А-102","limit":10,"offset":0}
+    listEquipmentReply:
+      payload: { '$ref': '#/components/schemas/ListEquipmentReply' }
+      correlationId:
+        $ref: '#/components/correlationIds/clientCorrelationId'
+      examples:
+        - payload: {"status":"ok","items":[{"equipment_id":2,"equipment_type":"проектор","room":"А-102","available_quantity":5}]}
+        - payload: {"status":"invalid_request","error":"Некорректные параметры запроса"}
+    checkAvailabilityQuery:
+      payload: { '$ref': '#/components/schemas/CheckAvailabilityQuery' }
+      correlationId:
+        $ref: '#/components/correlationIds/clientCorrelationId'
+      x-amqp-properties:
+        reply_to: Имя очереди ответа, объявленной клиентом
+        correlation_id: Идентификатор запроса, заданный клиентом
+      examples:
+        - payload: {"equipment_id":2,"quantity":4}
+    checkAvailabilityReply:
+      payload: { '$ref': '#/components/schemas/CheckAvailabilityReply' }
+      correlationId:
+        $ref: '#/components/correlationIds/clientCorrelationId'
+      examples:
+        - payload: {"status":"ok","equipment_id":2,"quantity":4,"available_quantity":5,"available":true}
+        - payload: {"status":"ok","equipment_id":2,"quantity":6,"available_quantity":5,"available":false}
+        - payload: {"status":"not_found"}
+        - payload: {"status":"invalid_request","error":"Некорректные параметры запроса"}
+  schemas:
+    RequestId:
+      type: string
+      format: uuid
+    NonBlankText:
+      type: string
+      pattern: '\S'
+    PositiveInteger:
+      type: integer
+      minimum: 1
+      maximum: 9223372036854775807
+    SelectionTask:
+      type: object
+      required: [request_id, equipment_type, quantity]
+      properties:
+        request_id: { '$ref': '#/components/schemas/RequestId' }
+        equipment_type: { '$ref': '#/components/schemas/NonBlankText' }
+        quantity: { '$ref': '#/components/schemas/PositiveInteger' }
+    NotFound:
+      type: object
+      required: [status]
+      additionalProperties: false
+      properties:
+        status: { type: string, const: not_found }
+    InvalidRequest:
+      type: object
+      required: [status, error]
+      additionalProperties: false
+      properties:
+        status: { type: string, const: invalid_request }
+        error: { type: string, minLength: 1 }
+    GetEquipmentQuery:
+      type: object
+      required: [equipment_id]
+      properties:
+        equipment_id: { '$ref': '#/components/schemas/PositiveInteger' }
+    ListEquipmentQuery:
+      type: object
+      properties:
+        equipment_type: { '$ref': '#/components/schemas/NonBlankText' }
+        room: { '$ref': '#/components/schemas/NonBlankText' }
+        limit: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        offset: { type: integer, minimum: 0, maximum: 9223372036854775807, default: 0 }
+    CheckAvailabilityQuery:
+      type: object
+      required: [equipment_id, quantity]
+      properties:
+        equipment_id: { '$ref': '#/components/schemas/PositiveInteger' }
+        quantity: { '$ref': '#/components/schemas/PositiveInteger' }
+    EquipmentRecord:
+      type: object
+      required: [equipment_id, equipment_type, room, available_quantity]
+      additionalProperties: false
+      properties:
+        equipment_id: { '$ref': '#/components/schemas/PositiveInteger' }
+        equipment_type: { '$ref': '#/components/schemas/NonBlankText' }
+        room: { '$ref': '#/components/schemas/NonBlankText' }
+        available_quantity: { type: integer, minimum: 0, maximum: 9223372036854775807 }
+    SelectionResult:
+      oneOf:
+        - '$ref': '#/components/schemas/Matched'
+        - '$ref': '#/components/schemas/SelectionUnavailable'
+    DirectSelectionReply:
+      oneOf:
+        - '$ref': '#/components/schemas/Matched'
+        - '$ref': '#/components/schemas/SelectionUnavailable'
+        - '$ref': '#/components/schemas/InvalidSelection'
+    Matched:
+      type: object
+      required: [request_id, status, equipment_id, room, available_quantity]
+      additionalProperties: false
+      properties:
+        request_id: { '$ref': '#/components/schemas/RequestId' }
+        status: { type: string, const: matched }
+        equipment_id: { '$ref': '#/components/schemas/PositiveInteger' }
+        room: { '$ref': '#/components/schemas/NonBlankText' }
+        available_quantity: { '$ref': '#/components/schemas/PositiveInteger' }
+    SelectionUnavailable:
+      type: object
+      required: [request_id, status]
+      additionalProperties: false
+      properties:
+        request_id: { '$ref': '#/components/schemas/RequestId' }
+        status: { type: string, enum: [not_found, insufficient_stock] }
+    InvalidSelection:
+      type: object
+      required: [request_id, status, error]
+      additionalProperties: false
+      properties:
+        request_id: { anyOf: [{ '$ref': '#/components/schemas/RequestId' }, { type: 'null' }] }
+        status: { type: string, const: invalid_request }
+        error: { type: string, minLength: 1 }
+    GetEquipmentReply:
+      oneOf:
+        - '$ref': '#/components/schemas/EquipmentFound'
+        - '$ref': '#/components/schemas/NotFound'
+        - '$ref': '#/components/schemas/InvalidRequest'
+    ListEquipmentReply:
+      oneOf:
+        - '$ref': '#/components/schemas/EquipmentList'
+        - '$ref': '#/components/schemas/InvalidRequest'
+    CheckAvailabilityReply:
+      oneOf:
+        - '$ref': '#/components/schemas/AvailabilityChecked'
+        - '$ref': '#/components/schemas/NotFound'
+        - '$ref': '#/components/schemas/InvalidRequest'
+    EquipmentFound:
+      type: object
+      required: [status, equipment]
+      additionalProperties: false
+      properties:
+        status: { type: string, const: ok }
+        equipment: { '$ref': '#/components/schemas/EquipmentRecord' }
+    EquipmentList:
+      type: object
+      required: [status, items]
+      additionalProperties: false
+      properties:
+        status: { type: string, const: ok }
+        items: { type: array, items: { '$ref': '#/components/schemas/EquipmentRecord' } }
+    AvailabilityChecked:
+      type: object
+      required: [status, equipment_id, quantity, available_quantity, available]
+      additionalProperties: false
+      properties:
+        status: { type: string, const: ok }
+        equipment_id: { '$ref': '#/components/schemas/PositiveInteger' }
+        quantity: { '$ref': '#/components/schemas/PositiveInteger' }
+        available_quantity: { type: integer, minimum: 0, maximum: 9223372036854775807 }
+        available: { type: boolean }
