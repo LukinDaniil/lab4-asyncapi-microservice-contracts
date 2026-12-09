@@ -1,4 +1,4 @@
-name: lukin-lab3
+name: lukin-lab4
 
 x-app: &app
   build: .
@@ -7,17 +7,17 @@ x-app: &app
       condition: service_healthy
 
 x-app-environment: &app-environment
-  AMQP_URL: amqp://lab3:lab3-local@rabbitmq:5672/%2F
+  AMQP_URL: amqp://lab4:lab4-local@rabbitmq:5672/%2F
 
 services:
   rabbitmq:
     image: rabbitmq:4.4.1-management
     hostname: rabbitmq
     environment:
-      RABBITMQ_DEFAULT_USER: lab3
-      RABBITMQ_DEFAULT_PASS: lab3-local
+      RABBITMQ_DEFAULT_USER: lab4
+      RABBITMQ_DEFAULT_PASS: lab4-local
     ports:
-      - "127.0.0.1:${RABBITMQ_MANAGEMENT_PORT:-15673}:15672"
+      - "127.0.0.1:${RABBITMQ_MANAGEMENT_PORT:-15674}:15672"
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
     healthcheck:
@@ -30,7 +30,7 @@ services:
     <<: *app
     environment: *app-environment
     ports:
-      - "127.0.0.1:8081:8080"
+      - "127.0.0.1:${GATEWAY_PORT:-8082}:8080"
 
   requests:
     <<: *app
