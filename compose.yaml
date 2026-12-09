@@ -52,6 +52,17 @@ services:
     volumes:
       - equipment-data:/data
 
+  client:
+    profiles: [demo]
+    build:
+      context: .
+      target: client
+    environment: *app-environment
+    depends_on:
+      equipment:
+        condition: service_started
+    command: ["2"]
+
   tests:
     profiles: [test]
     build:

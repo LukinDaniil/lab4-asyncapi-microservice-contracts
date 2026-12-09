@@ -1,0 +1,13 @@
+{
+  "name": "lukin-amqp-client-template",
+  "version": "1.0.0",
+  "private": true,
+  "generator": {
+    "apiVersion": "v3",
+    "generator": "^3.5.0",
+    "supportedProtocols": ["amqp"]
+  },
+  "dependencies": {
+    "@asyncapi/generator-react-sdk": "1.2.0"
+  }
+}

@@ -8,6 +8,10 @@ RUN python -m pip install --no-cache-dir -r requirements.txt
 
 COPY gateway.py requests_service.py equipment_service.py equipment_catalog.py messaging.py ./
 
+FROM base AS client
+COPY generated/equipment_client.py .
+ENTRYPOINT ["python", "equipment_client.py"]
+
 FROM base AS tests
 COPY requirements-test.txt .
 RUN python -m pip install --no-cache-dir -r requirements-test.txt

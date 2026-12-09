@@ -1,0 +1,4 @@
+__pycache__/
+.pytest_cache/
+node_modules/
+generator/amqp-client/__transpiled/
